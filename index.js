@@ -7,7 +7,7 @@ import * as clockUtil from './src/clock.js';
 import { log, vlog, setVerbose } from './src/log.js';
 import { buildTrackerPrompt, buildResponseSchema, writableNames } from './src/prompt.js';
 import { parseTrackerResponse } from './src/parse.js';
-import { runTrackerRequest, listProfiles } from './src/request.js';
+import { runTrackerRequest, listProfiles, parseAdditionalParams } from './src/request.js';
 import { diffToProposals, applyProposal } from './src/merge.js';
 import { updateInjection, buildSummary } from './src/inject.js';
 import * as profiles from './src/profiles.js';
@@ -728,6 +728,13 @@ function buildSettingsDrawer() {
                     </select>
                     <small class="notes">Sent as reasoning_effort. "Low" is usually plenty for extraction and much faster.</small>
                 </div>
+                <div class="wt-setting-row">
+                    <label for="wt-temperature">Temperature</label>
+                    <input type="number" id="wt-temperature" class="text_pole" min="0" max="2" step="0.05" placeholder="(preset default)">
+                    <label for="wt-additional-params">Additional parameters</label>
+                    <textarea id="wt-additional-params" class="text_pole wt-ta" rows="3" placeholder="(none) — YAML or JSON, e.g. top_p: 0.9"></textarea>
+                    <small class="notes">Connection profile only. Additional parameters are merged into the request body (Custom OpenAI-compatible source) and override the preset's own when inheriting. Blank = don't send.</small>
+                </div>
                 <label class="checkbox_label">
                     <input type="checkbox" id="wt-track-player">
                     <span>Track my character (remembers your appearance &amp; conditions)</span>
@@ -819,6 +826,22 @@ function buildSettingsDrawer() {
         saveSettingsDebounced();
     });
     $effort.on('change', function () { settings.reasoningEffort = this.value; saveSettingsDebounced(); });
+
+    $('#wt-temperature').val(settings.temperature ?? '')
+        .on('change', function () {
+            const v = String(this.value).trim();
+            settings.temperature = (v === '' || !Number.isFinite(Number(v))) ? '' : Math.max(0, Math.min(2, Number(v)));
+            this.value = settings.temperature;
+            saveSettingsDebounced();
+        });
+    $('#wt-additional-params').val(settings.additionalParams || '')
+        .on('change', function () {
+            settings.additionalParams = this.value.trim();
+            try { parseAdditionalParams(settings.additionalParams); } catch (e) {
+                toastr.warning(`WorldTracker: additional parameters aren't valid YAML/JSON — they'll be ignored. ${e?.message || ''}`);
+            }
+            saveSettingsDebounced();
+        });
 
     const $inject = $('#wt-inject').prop('checked', settings.injectState !== false);
     const $injectDepth = $('#wt-inject-depth').val(Number(settings.injectionDepth) || 0);

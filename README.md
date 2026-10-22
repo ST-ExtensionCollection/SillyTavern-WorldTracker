@@ -301,6 +301,8 @@ wiping it. A brand‑new swipe starts from the pre‑query state.
 | Track my character | auto‑add a card for your persona, seeded from the *Your character* template |
 | Answer / Extra think token budget | request `max_tokens` = answer + think, so a reasoning model isn't cut off before it writes the JSON |
 | Reasoning effort | sent as `reasoning_effort`; *low* is usually plenty |
+| Temperature | sent as `temperature`; blank = preset/backend default (connection profile only) |
+| Additional parameters | YAML/JSON merged into the request body as `custom_include_body` (Custom OpenAI‑compatible source, connection profile only); wins over the preset's own when inheriting |
 | Auto‑approve all changes | skip the review queue |
 | Request structured JSON output | pass a `json_schema` to the backend |
 | Verbose console logging | detailed `[WorldTracker]` logs |

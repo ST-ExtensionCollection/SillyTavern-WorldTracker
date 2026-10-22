@@ -4,6 +4,7 @@
 // does not disturb the main chat or its connection). Fallback: the main API via
 // generateRaw / generateQuietPrompt.
 
+import { yaml } from '../../../../../lib.js';
 import { log, warn, vlog } from './log.js';
 
 /** List connection profiles, if the Connection Manager is present. */
@@ -32,6 +33,40 @@ function schemaEnvelope(schema) {
         return { name: e.name ?? 'WorldTrackerState', strict: e.strict ?? false, value: e.schema ?? e.value };
     }
     return { name: 'WorldTrackerState', strict: false, value: schema };
+}
+
+/** Parse an "Additional Parameters" YAML/JSON blob into a list of plain objects,
+ *  the same shapes the server's mergeObjectWithYaml accepts (a mapping, or a
+ *  list of mappings applied in order). Throws on a YAML syntax error. */
+export function parseAdditionalParams(text) {
+    if (!text || !String(text).trim()) return [];
+    const parsed = yaml.parse(String(text));
+    const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
+    if (Array.isArray(parsed)) return parsed.filter(isObj);
+    return isObj(parsed) ? [parsed] : [];
+}
+
+function safeParams(text, ctx, label) {
+    try {
+        return parseAdditionalParams(ctx.substituteParams ? ctx.substituteParams(text || '') : text);
+    } catch (e) {
+        warn(`invalid ${label} additional parameters (ignored):`, e?.message || e);
+        return [];
+    }
+}
+
+/** Our Additional Parameters, merged over the profile preset's own when the
+ *  preset is inherited (ours win per key). Our override replaces the preset's
+ *  custom_include_body outright, so the merge has to happen here. */
+function mergedIncludeBody(settings, ctx, profile, inheritPreset) {
+    const mine = safeParams(settings.additionalParams, ctx, 'WorldTracker');
+    if (!mine.length) return null;
+    let fromPreset = [];
+    if (inheritPreset && profile.preset) {
+        const preset = ctx.getPresetManager?.('openai')?.getCompletionPresetByName?.(profile.preset);
+        fromPreset = safeParams(preset?.custom_include_body, ctx, `preset "${profile.preset}"`);
+    }
+    return Object.assign({}, ...fromPreset, ...mine);
 }
 
 /**
@@ -65,8 +100,16 @@ export async function runTrackerRequest(messages, settings, ctx, signal, schema)
     // default — the tracker wants deterministic JSON, not RP samplers.
     const inheritPreset = !!settings.inheritPreset;
 
+    const hasTemp = settings.temperature !== '' && settings.temperature != null
+        && Number.isFinite(Number(settings.temperature));
+
     if (profile && ctx.ConnectionManagerRequestService) {
-        log(`request via connection profile "${profile.name}" (max_tokens ${maxTokens}, effort ${settings.reasoningEffort || 'default'}, preset ${inheritPreset ? 'inherited' : 'off'}, ${override.json_schema ? 'json_schema attached' : 'no schema'})`);
+        if (hasTemp) override.temperature = Number(settings.temperature);
+        const body = mergedIncludeBody(settings, ctx, profile, inheritPreset);
+        // JSON is valid YAML; the server parses it back with mergeObjectWithYaml.
+        if (body) override.custom_include_body = JSON.stringify(body);
+        log(`request via connection profile "${profile.name}" (max_tokens ${maxTokens}, effort ${settings.reasoningEffort || 'default'}, preset ${inheritPreset ? 'inherited' : 'off'}, temp ${hasTemp ? override.temperature : 'default'}, extra params ${body ? Object.keys(body).join('/') : 'none'}, ${override.json_schema ? 'json_schema attached' : 'no schema'})`);
+        if (body) vlog('custom_include_body:', override.custom_include_body);
         // Stream it: a non-streaming request runs to completion on the backend
         // even after the client aborts (the abort only lands at send time). A
         // streamed request dies the moment the connection drops — that's how
@@ -91,6 +134,9 @@ export async function runTrackerRequest(messages, settings, ctx, signal, schema)
 
     if (profile && !ctx.ConnectionManagerRequestService) {
         warn('profile set but ConnectionManagerRequestService unavailable — using main API');
+    }
+    if (hasTemp || String(settings.additionalParams || '').trim()) {
+        log('custom temperature / additional parameters apply only with a connection profile — ignored on main API');
     }
 
     const flat = messages.map((m) => (m.role === 'system' ? m.content : m.content)).join('\n\n');

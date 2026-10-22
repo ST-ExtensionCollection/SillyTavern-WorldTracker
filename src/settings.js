@@ -28,6 +28,9 @@ function defaultSettings() {
         structuredOutput: true,     // pass a json_schema to force valid JSON
         inheritPreset: false,       // inherit samplers (temp, DRY, rep pen…) from
                                     // the connection profile's bound text-completion preset
+        temperature: '',            // '' => don't send (preset/backend default); profile path only
+        additionalParams: '',       // YAML/JSON merged into the request body as
+                                    // custom_include_body (Custom CC source; profile path only)
         retryEnabled: true,         // auto-retry a failed/unparseable tracker response
         retryMax: 3,                // retry attempts ON TOP OF the first (ignored if
                                     // retryUnlimited); 3 => 4 attempts total
